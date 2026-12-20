@@ -541,7 +541,16 @@ function stealBtn(st, g, onClick){
 }
 
 /* ================= vista TV ================= */
-let confirmReset = 0;
+let confirmReset = 0, confirmRoom = 0;
+function newRoom(){
+  const settings = S.settings;
+  try { if (peer) peer.destroy(); } catch(e){}
+  conns.clear(); undoStack.length = 0;
+  S = freshState(); S.settings = settings; S.event = null;
+  store.del('rr_host');
+  render();
+  hostNet(null);
+}
 function headerEl(){
   const st = S;
   const kids = [h('h1', {class:'logo'}, '🎁 Roba el Regalo', h('small', null, 'edición parche'))];
@@ -556,9 +565,14 @@ function headerEl(){
       if (Date.now() - confirmReset < 4000){
         const keep = S.players.map(p => ({id:p.id, name:p.name, emoji:p.emoji}));
         const settings = S.settings; S = freshState(); S.players = keep; S.settings = settings; undoStack.length = 0; commit(null);
-      } else { confirmReset = Date.now(); render(); }
+      } else { confirmReset = Date.now(); render(); setTimeout(render, 4100); }
     }}, Date.now() - confirmReset < 4000 ? '¿Seguro? Toca otra vez' : '🔁 Nueva partida'));
   }
+  const armed = Date.now() - confirmRoom < 4000;
+  kids.push(h('button', {class:'ghost', title:'Crea un código nuevo y vacía la lista de jugadores', onclick:() => {
+    if (Date.now() - confirmRoom < 4000){ confirmRoom = 0; newRoom(); }
+    else { confirmRoom = Date.now(); render(); setTimeout(render, 4100); }
+  }}, armed ? '¿Seguro? Se borra todo. Toca otra vez' : '🆕 Nueva sala'));
   return h('div', {class:'top'}, kids);
 }
 function settingRow(label, control){ return h('div', {class:'setting'}, h('span', null, label), control); }
