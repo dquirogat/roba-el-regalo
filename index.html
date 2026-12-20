@@ -229,7 +229,7 @@ function freshState(){
     v:1, phase:'lobby', players:[], gifts:[], order:[], turnIdx:0, turn:0, current:null,
     mode:'free', card:null, challenge:null, forbid:null, pendingShield:false, victimMustOpen:false,
     describing:null, deadline:0, log:[], event:null, online:[],
-    settings:{maxSteals:3, twists:true, timer:45, finalSteal:true}
+    settings:{maxSteals:3, twists:true, timer:45, finalSteal:true, mystery:false}
   };
 }
 const player  = (st, id) => st.players.find(p => p.id === id) || {id, name:'?', emoji:'❔'};
@@ -360,7 +360,7 @@ function reduce(pid, a, isHost){
       const g = {id:S.gifts.length + 1, desc:'', owner:S.current, steals:0, shieldUntil: S.pendingShield ? S.turn + 2 : -1};
       S.gifts.push(g); S.pendingShield = false; S.victimMustOpen = false;
       S.phase = 'describe'; S.describing = g.id; S.deadline = 0;
-      return {kind:'opening', big:'📦', text:pname(S,S.current) + ' está abriendo un regalo…'};
+      return {kind:'opening', big:'📦', text:pname(S,S.current) + (S.settings.mystery ? ' escogió un paquete de la pila…' : ' está abriendo un regalo…')};
     }
     case 'describe': {
       if (S.phase !== 'describe') return false;
@@ -369,7 +369,7 @@ function reduce(pid, a, isHost){
       g.desc = clean(a.text, 50);
       const who = g.owner;
       S.turnIdx++; beginTurn();
-      return {kind:'open', gift:g.id, big:'🎉', text:pname(S,who) + ' abrió: «' + gname(g) + '»'};
+      return {kind:'open', gift:g.id, big:S.settings.mystery ? '📦' : '🎉', text:pname(S,who) + (S.settings.mystery ? ' se quedó con el paquete «' : ' abrió: «') + gname(g) + '»'};
     }
     case 'steal': {
       if (S.phase !== 'decide' || !(isCur || isHost) || S.mode === 'openOnly') return false;
@@ -501,7 +501,7 @@ function boardEl(st){
   const hot = st.event && st.event.gift;
   const left = closedLeft(st);
   return h('section', {class:'panel board'},
-    h('h3', null, '🎁 Regalos', h('span', {class:'pill'}, st.gifts.length + ' abiertos'), h('span', {class:'pill'}, left + ' sin abrir'),
+    h('h3', null, st.settings.mystery ? '📦 Paquetes' : '🎁 Regalos', h('span', {class:'pill'}, st.gifts.length + (st.settings.mystery ? ' en juego' : ' abiertos')), h('span', {class:'pill'}, left + ' sin abrir'),
       h('span', {class:'pill'}, st.settings.maxSteals >= 99 ? 'Robos ilimitados' : 'Se congela a los ' + st.settings.maxSteals + ' robos')),
     h('div', {class:'gifts'},
       st.gifts.slice().sort((a,b) => a.id - b.id).map(g => giftTile(st, g, g.id === hot)),
@@ -526,7 +526,9 @@ function promptFor(st){
   let mode = st.mode;
   if (mode === 'stealOnly' && !opts.length) mode = 'openOnly';
   if (mode === 'free' && !opts.length) lines.push('No hay nada que se pueda robar: toca abrir uno nuevo.');
-  const title = mode === 'openOnly' ? 'Te toca abrir uno nuevo 📦' : mode === 'stealOnly' ? '¡Tienes que robar! 😈' : '¿Abres uno nuevo o robas? 🤔';
+  const my = st.settings.mystery;
+  const title = mode === 'openOnly' ? (my ? 'Te toca tomar uno de la pila 📦' : 'Te toca abrir uno nuevo 📦') : mode === 'stealOnly' ? '¡Tienes que robar! 😈' : (my ? '¿Tomas uno de la pila o robas un paquete? 🤔' : '¿Abres uno nuevo o robas? 🤔');
+  if (my) lines.push('🎁 Modo misterio: nadie destapa hasta el final.');
   if (st.forbid) lines.push('No se vale robar de vuelta «' + gname(st.gifts.find(g => g.id === st.forbid)) + '» ahora mismo.');
   if (st.pendingShield) lines.push('🛡️ El regalo con el que termines queda protegido 2 turnos.');
   if (st.victimMustOpen) lines.push('😈 Robo maldito: a quien le robes tendrá que abrir uno nuevo.');
@@ -600,12 +602,14 @@ function lobbyEl(){
     settingRow('Cartas sorpresa y retos', sel('twists', [[true,'Sí 🔥'],[false,'No, clásico']])),
     settingRow('Tiempo para decidir', sel('timer', [[0,'Sin reloj'],[30,'30 s'],[45,'45 s'],[60,'60 s'],[90,'90 s']])),
     settingRow('Robo final del primero', sel('finalSteal', [[true,'Sí'],[false,'No']])),
+    settingRow('Modo misterio (se roba sin abrir)', sel('mystery', [[false,'No, se destapa'],[true,'Sí 🎁']])),
     h('ul', {class:'rules'},
       h('li', null, 'Cada quien trae ', h('b', null, 'un regalo envuelto'), ' y lo pone en la pila.'),
       h('li', null, 'El orden es ', h('b', null, 'aleatorio'), '. En tu turno abres uno nuevo o le robas a alguien.'),
       h('li', null, 'Si te roban, juegas de una: abres o robas, pero ', h('b', null, 'no puedes robar de vuelta'), ' lo que te quitaron.'),
       h('li', null, 'Las ', h('b', null, 'cartas sorpresa'), ' cambian cada turno: robo a ciegas, rotación, cambiazo, escudo, retos…'),
-      h('li', null, 'Al final, el primero tiene ', h('b', null, 'un último robo'), ' para compensar.')),
+      h('li', null, 'Al final, el primero tiene ', h('b', null, 'un último robo'), ' para compensar.'),
+      st.settings.mystery ? h('li', null, h('b', null, 'Modo misterio:'), ' «abrir» es tomar un paquete de la pila sin destaparlo. Se roban paquetes cerrados y todos destapan al final.') : null),
     h('button', {class:'primary', style:'font-size:1.3em;margin-top:.4em', disabled: st.players.length < 2 ? true : null,
       onclick:() => act('host', {type:'start'}, true)}, st.players.length < 2 ? 'Mínimo 2 jugadores' : '🎲 ¡Empezar el juego!'));
   return h('div', {class:'lobby'}, joinBox, players, settings);
@@ -628,14 +632,14 @@ function stageHost(){
     kids.push(h('div', {class:'row'}, h('div', {class:'prompt display'}, p.title), h('div', {class:'spacer'}), timerEl(st)));
     p.lines.forEach(l => kids.push(h('div', {class:'note'}, l)));
     const acts = h('div', {class:'actions'});
-    if (p.canOpen) acts.append(h('button', {class:'primary', onclick:() => act('host', {type:'open'}, true)}, '📦 Abrir uno nuevo  (' + closedLeft(st) + ' en la pila)'));
+    if (p.canOpen) acts.append(h('button', {class:'primary', onclick:() => act('host', {type:'open'}, true)}, (st.settings.mystery ? '📦 Tomar un paquete de la pila  (' : '📦 Abrir uno nuevo  (') + closedLeft(st) + ' en la pila)'));
     if (p.canSteal) p.opts.forEach(g => acts.append(stealBtn(st, g, () => act('host', {type:'steal', gift:g.id}, true))));
     kids.push(acts);
     if (st.online.includes(cur)) kids.push(h('div', {class:'note'}, '📱 ' + player(st, cur).name + ' también puede decidir desde su celular.'));
   } else if (st.phase === 'describe'){
     const g = st.gifts.find(x => x.id === st.describing);
-    kids.push(h('div', {class:'prompt display'}, '🎉 ¡A destapar! ¿Qué había en el regalo #' + (g ? g.id : '') + '?'));
-    const inp = h('input', {id:'desc', placeholder:'Ej: taza del Junior, medias de reno…', maxlength:'50', style:'font-size:1.2em',
+    kids.push(h('div', {class:'prompt display'}, st.settings.mystery ? ('📦 ¿Cómo es el paquete #' + (g ? g.id : '') + '? (para reconocerlo, ¡sin abrirlo!)') : ('🎉 ¡A destapar! ¿Qué había en el regalo #' + (g ? g.id : '') + '?')));
+    const inp = h('input', {id:'desc', placeholder: st.settings.mystery ? 'Ej: bolsa dorada, caja roja pequeña…' : 'Ej: taza del Junior, medias de reno…', maxlength:'50', style:'font-size:1.2em',
       onkeydown:e => { if (e.key === 'Enter') act('host', {type:'describe', text:e.target.value}, true); }});
     kids.push(inp);
     kids.push(h('div', {class:'row'},
@@ -657,7 +661,7 @@ function doneEl(st, isHost){
   const thief = st.players.slice().sort((a,b) => (b.stole||0) - (a.stole||0))[0];
   const victim = st.players.slice().sort((a,b) => (b.lost||0) - (a.lost||0))[0];
   return h('div', {class:'done'},
-    h('h2', {class:'who', style:'margin:0'}, '🎉 ¡Así quedó la repartición!'),
+    h('h2', {class:'who', style:'margin:0'}, st.settings.mystery ? '🎁 ¡Ahora sí: todos a destapar!' : '🎉 ¡Así quedó la repartición!'),
     h('div', {class:'stats'},
       byGift ? h('div', {class:'stat'}, h('div', {class:'k'}, 'El más deseado'), h('div', {class:'v'}, '«' + gname(byGift) + '» — robado ' + byGift.steals + (byGift.steals===1?' vez':' veces'))) : null,
       thief && thief.stole ? h('div', {class:'stat'}, h('div', {class:'k'}, 'Ladrón de la noche'), h('div', {class:'v'}, pname(st, thief.id) + ' — ' + thief.stole + (thief.stole===1?' robo':' robos'))) : null,
@@ -731,7 +735,7 @@ function renderPhone(){
   if (me) root.append(h('div', {class:'row'}, h('span', {style:'font-size:2em'}, me.emoji), h('h2', {style:'margin:0'}, me.name)));
   const mg = me ? giftOf(st, me.id) : null;
   if (st.phase !== 'lobby' && me){
-    root.append(h('div', {class:'mygift'}, h('div', {class:'k'}, 'Tu regalo'), h('div', {class:'v'}, mg ? gname(mg) : 'Todavía nada 🫥'),
+    root.append(h('div', {class:'mygift'}, h('div', {class:'k'}, st.settings.mystery ? 'Tu paquete (sin abrir)' : 'Tu regalo'), h('div', {class:'v'}, mg ? gname(mg) : 'Todavía nada 🫥'),
       mg ? h('div', {class:'note'}, (isFrozen(st, mg) ? '🔒 Congelado: ya nadie te lo puede quitar' : isShield(st, mg) ? '🛡️ Protegido por ahora' : (st.settings.maxSteals >= 99 ? 'Robado ' + mg.steals + ' veces' : 'Robado ' + mg.steals + '/' + st.settings.maxSteals))) : null));
   }
   const myTurn = me && st.current === me.id;
@@ -754,18 +758,18 @@ function renderPhone(){
       if (myTurn){
         p.lines.forEach(l => box.append(h('div', {class:'note'}, l)));
         const acts = h('div', {class:'actions'});
-        if (p.canOpen) acts.append(h('button', {class:'primary', onclick:() => pact({type:'open'})}, '📦 Abrir uno nuevo'));
+        if (p.canOpen) acts.append(h('button', {class:'primary', onclick:() => pact({type:'open'})}, st.settings.mystery ? '📦 Tomar un paquete de la pila' : '📦 Abrir uno nuevo'));
         if (p.canSteal) p.opts.forEach(g => acts.append(stealBtn(st, g, () => pact({type:'steal', gift:g.id}))));
         box.append(acts);
       }
     } else if (st.phase === 'describe'){
       const g = st.gifts.find(x => x.id === st.describing);
       if (g && me && g.owner === me.id){
-        box.append(h('div', {class:'prompt display'}, '🎉 ¿Qué te salió?'));
-        const inp = h('input', {id:'pdesc', placeholder:'Escribe qué había', maxlength:'50'});
+        box.append(h('div', {class:'prompt display'}, st.settings.mystery ? '📦 ¿Cómo es tu paquete? (¡no lo abras!)' : '🎉 ¿Qué te salió?'));
+        const inp = h('input', {id:'pdesc', placeholder: st.settings.mystery ? 'Ej: bolsa dorada grande' : 'Escribe qué había', maxlength:'50'});
         inp.addEventListener('keydown', e => { if (e.key === 'Enter') pact({type:'describe', text:e.target.value}); });
         box.append(inp, h('button', {class:'gold', onclick:() => pact({type:'describe', text:document.getElementById('pdesc').value})}, 'Listo'));
-      } else box.append(h('div', {class:'prompt'}, '📦 Destapando el regalo… 👀'));
+      } else box.append(h('div', {class:'prompt'}, st.settings.mystery ? '📦 Escogiendo paquete… 👀' : '📦 Destapando el regalo… 👀'));
     } else if (st.phase === 'final'){
       if (myTurn){
         box.append(h('div', {class:'prompt display'}, '🏁 Último robo: ¿cambias tu regalo?'), timerEl(st));
