@@ -307,7 +307,7 @@ function reduce(pid, a, isHost){
       S.players = S.players.filter(p => p.id !== a.pid); return true;
     }
     case 'setting': {
-      if (!isHost || S.phase !== 'lobby' || !(a.key in S.settings)) return false;
+      if (!isHost || S.phase !== 'lobby' || !(a.key in freshState().settings)) return false;
       S.settings[a.key] = a.value; return true;
     }
     case 'start': {
@@ -833,7 +833,7 @@ function render(){
 if (MODE === 'host'){
   let saved = null;
   try { saved = JSON.parse(store.get('rr_host') || 'null'); } catch(e){}
-  if (saved && saved.S && saved.S.v === 1){ S = saved.S; S.online = []; }
+  if (saved && saved.S && saved.S.v === 1){ S = saved.S; S.online = []; S.settings = Object.assign(freshState().settings, S.settings || {}); }
   render();
   hostNet(saved && saved.code);
 } else {
